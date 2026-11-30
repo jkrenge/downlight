@@ -1,0 +1,45 @@
+name: Downlight
+options:
+  deploymentTarget:
+    macOS: "14.0"
+packages:
+  MarkdownCore:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_HARDENED_RUNTIME: YES
+    # Ad-hoc signing ("Sign to Run Locally").
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+targets:
+  Downlight:
+    type: application
+    platform: macOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.jkrenge.downlight
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        # App/AppIcon.icon is an Icon Composer file; actool also emits AppIcon.icns for macOS 14–15.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - package: MarkdownCore
+      - target: DownlightPreview
+  DownlightPreview:
+    type: app-extension
+    platform: macOS
+    sources: [QuickLook]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.jkrenge.downlight.preview
+        INFOPLIST_FILE: QuickLook/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: QuickLook/DownlightPreview.entitlements
+    dependencies:
+      - package: MarkdownCore
+      - sdk: QuickLookUI.framework

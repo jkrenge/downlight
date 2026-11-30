@@ -1,0 +1,31 @@
+import AppKit
+
+public enum BlockKind: Sendable {
+    case paragraph, heading, codeBlock, listItem, table, tableCell
+}
+
+/// One copyable block: an innermost block (paragraph, heading, code block, list-item text,
+/// table cell). A table cell's `parent` is its table, whose `range` spans all its cells.
+public final class BlockInfo: NSObject, @unchecked Sendable {
+    public let kind: BlockKind
+    /// What the copy button puts on the pasteboard: plain text for prose, the raw code
+    /// (no fences) for code blocks, the cell text for cells, TSV for a whole table.
+    public let copyText: String
+    public let parent: BlockInfo?
+    /// Character range in the rendered string. Written once by the renderer.
+    public internal(set) var range = NSRange(location: 0, length: 0)
+
+    public init(kind: BlockKind, copyText: String, parent: BlockInfo? = nil) {
+        self.kind = kind
+        self.copyText = copyText
+        self.parent = parent
+    }
+}
+
+/// What the renderer produces. Blocks live beside the text, not in its attributes, so runs
+/// share attribute dictionaries across blocks.
+public struct RenderedDocument {
+    public let text: NSAttributedString
+    /// Innermost blocks in document order; ranges are disjoint. Tables are reached through their cells' `parent`.
+    public let blocks: [BlockInfo]
+}
