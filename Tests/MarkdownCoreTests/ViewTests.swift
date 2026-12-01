@@ -111,6 +111,21 @@ struct ViewTests {
         #expect(pasteboard.string(forType: .string) == "Hello world")
     }
 
+    @Test func rightAlignedCellButtonSitsAtLeftEdge() throws {
+        let rendered = MarkdownRenderer.render("| Name | Count |\n|:--|--:|\n| Apple | 1,204 |")
+        let view = MarkdownView(frame: NSRect(x: 0, y: 0, width: 1000, height: 600))
+        view.display(rendered)
+        func button(over value: String) throws -> NSRect {
+            let cell = try #require(rendered.blocks.first { $0.copyText == value })
+            view.show(try #require(MarkdownView.hit(in: rendered.blocks, text: rendered.text, at: cell.range.location)))
+            return view.blockButton.frame
+        }
+        // Left-aligned "Apple" puts its button at its cell's right edge, right-aligned "1,204" at its left edge:
+        // the two buttons meet across the column border instead of covering the number.
+        let gap = try button(over: "1,204").minX - button(over: "Apple").maxX
+        #expect(gap > 0 && gap < 12)
+    }
+
     @Test func previewCutsAtLineEndOrCharacterStart() {
         let lines = Data("ab\ncd\r\nef".utf8)
         #expect(MarkdownView.previewCut(lines, maxBytes: 7) == 7)

@@ -273,7 +273,10 @@ public final class MarkdownView: NSView {
         blockButton.configure(hit.block)
         if let table = hit.table {
             let tableRect = frame(ofTable: table)
-            blockButton.frame = NSRect(x: rect.maxX - s - 3, y: rect.minY + 3, width: s, height: s)
+            // Right-aligned text (often numbers) runs to the cell's right edge, so its button goes top-left.
+            let style = textView.textStorage?.attribute(.paragraphStyle, at: hit.block.range.location, effectiveRange: nil) as? NSParagraphStyle
+            let x = style?.alignment == .right ? rect.minX + 3 : rect.maxX - s - 3
+            blockButton.frame = NSRect(x: x, y: rect.minY + 3, width: s, height: s)
             tableButton.frame = NSRect(x: tableRect.maxX + 6, y: tableRect.minY, width: s, height: s)
             tableButton.configure(table)
             keepZone = rect.union(tableRect).union(tableButton.frame)
