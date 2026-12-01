@@ -1,20 +1,47 @@
-# Downlight
+<p align="center">
+  <img src="docs/icon.png" width="128" height="128" alt="Downlight app icon: the M↓ Markdown mark on a purple key">
+</p>
 
-A native Markdown viewer for macOS, written in Swift with AppKit.
+<h1 align="center">Downlight</h1>
 
-- Opens `.md` files in their own window, and previews them in Finder with Quick Look (press Space).
-- Hover over any block to copy it: a paragraph, heading, list item, code block, a table cell, or a whole table (as tab-separated text).
-- Renders GitHub-flavored Markdown (tables, task lists, strikethrough) with [cmark-gfm](https://github.com/swiftlang/swift-cmark).
-- Links open files directly: `downlight:///Users/me/notes.md` or `downlight://~/notes.md` (percent-encode spaces).
-- Large files parse in pieces, so memory stays low. Quick Look shows the first 1 MB of very large files.
+<p align="center">A fast, native Markdown viewer for macOS, with Quick Look previews and hover-to-copy.</p>
 
-## Requirements
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/window-dark.png">
+    <img src="docs/window-light.png" width="860" alt="A Downlight window showing a Markdown document with a heading, a table, a code block and a task list. The pointer is over a table cell, which shows a copy button, and a second button beside the table copies the whole table.">
+  </picture>
+</p>
+
+## Features
+
+- **Opens `.md` files in their own window.** Double-click a file, drag it onto the Dock icon, or use File › Open (⌘O).
+- **Previews in Finder.** Select a Markdown file and press Space to see it typeset with Quick Look.
+- **Hover to copy.** Every paragraph, heading, list item and code block shows a copy button when you point at it. In tables you can copy a single cell or the whole table, as tab-separated text that pastes cleanly into a spreadsheet.
+- **Opens files from links.** `downlight:///Users/me/notes.md` or `downlight://~/notes.md` opens the file in Downlight (percent-encode spaces).
+- **GitHub-flavored Markdown.** Tables, task lists and strikethrough, parsed by [cmark-gfm](https://github.com/swiftlang/swift-cmark).
+- **Light and dark mode**, and Find (⌘F) in every document.
+
+## Performance
+
+Downlight is written in Swift with AppKit and TextKit, with no web view. Large files parse in pieces, so memory stays low, and Quick Look shows the first 1 MB of very large files.
+
+- A 1 MB file renders in 75 ms; a 10 MB file in 0.8 s, peaking at 363 MB.
+- Quick Look previews a 10 MB file in 0.1 s, using 49 MB.
+
+Measured on an Apple silicon Mac.
+
+## Install
+
+Downlight isn't on the App Store; build it from source.
+
+### Requirements
 
 - macOS 14 or later
 - Xcode 26 or later (the app icon is an Icon Composer file)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
 
-## Build
+### Build
 
 ```bash
 ./build.sh            # Release build into ./build
@@ -38,3 +65,8 @@ swift test
 | `QuickLook` | The Quick Look preview extension |
 | `Tests/MarkdownCoreTests` | Renderer and view tests |
 | `design` | Icon source artwork |
+| `docs` | Images for this README |
+
+## License
+
+[MIT](LICENSE)
