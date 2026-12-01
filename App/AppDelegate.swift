@@ -31,7 +31,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        urls.forEach(open)
+        urls.map(Self.fileURL).forEach(open)
+    }
+
+    /// Turns `downlight:///Users/me/notes.md` (or `downlight://~/notes.md`) into a file URL; other URLs pass through.
+    static func fileURL(_ url: URL) -> URL {
+        guard let scheme = url.scheme, scheme.lowercased() == "downlight" else { return url }
+        let rest = url.absoluteString.dropFirst(scheme.count + 1).drop { $0 == "/" }
+        let path = String(rest).removingPercentEncoding ?? String(rest)
+        return URL(fileURLWithPath: path.hasPrefix("~") ? (path as NSString).expandingTildeInPath : "/" + path)
     }
 
     // MARK: Windows

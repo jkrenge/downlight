@@ -5,6 +5,7 @@ A native Markdown viewer for macOS, written in Swift with AppKit.
 - Opens `.md` files in their own window, and previews them in Finder with Quick Look (press Space).
 - Hover over any block to copy it: a paragraph, heading, list item, code block, a table cell, or a whole table (as tab-separated text).
 - Renders GitHub-flavored Markdown (tables, task lists, strikethrough) with [cmark-gfm](https://github.com/swiftlang/swift-cmark).
+- Links open files directly: `downlight:///Users/me/notes.md` or `downlight://~/notes.md` (percent-encode spaces).
 - Large files parse in pieces, so memory stays low. Quick Look shows the first 1 MB of very large files.
 
 ## Requirements
