@@ -11,12 +11,15 @@ public final class MarkdownView: NSView {
     let textView: NSTextView
     let blockButton = CopyButton()
     let tableButton = CopyButton()
+    /// Beside a heading's own button: copies the heading and everything up to the next heading of its level or higher.
+    let sectionButton = CopyButton()
     var pasteboard = NSPasteboard.general
 
     private let scrollView = NSScrollView()
     private let highlight = BlockHighlightView()
     private var hovered: BlockInfo?
     private var blocks: [BlockInfo] = []
+    private var source = ""
     /// Area around the shown highlight and buttons where empty space keeps them visible,
     /// so the pointer can travel from a block to its button.
     private var keepZone = NSRect.null
@@ -55,11 +58,14 @@ public final class MarkdownView: NSView {
         addSubview(scrollView)
 
         textView.addSubview(highlight)
-        for button in [blockButton, tableButton] {
+        for button in [blockButton, tableButton, sectionButton] {
             button.target = self
             button.action = #selector(copyBlock(_:))
             textView.addSubview(button)
         }
+        tableButton.menu = formatMenu()
+        sectionButton.menu = formatMenu()
+        sectionButton.onHover = { [weak self] in self?.previewSection($0) }
         highlight.isHidden = true
 
         scrollView.contentView.postsBoundsChangedNotifications = true
@@ -115,7 +121,7 @@ public final class MarkdownView: NSView {
         let text = NSMutableAttributedString(attributedString: document.text)
         let size = ByteCountFormatter.string(fromByteCount: Int64(maxBytes), countStyle: .file)
         text.append(note("\nShowing the first \(size). Open the file in Downlight to see all of it.\n"))
-        return RenderedDocument(text: text, blocks: document.blocks)
+        return RenderedDocument(text: text, blocks: document.blocks, source: document.source)
     }
 
     /// Where to cut `data` (longer than `maxBytes`): after the last line ended within the cap (the byte past it may end one),
@@ -142,6 +148,7 @@ public final class MarkdownView: NSView {
         hideHover()
         // Only the blocks are kept: the storage copies the text, so holding the document would keep it twice.
         blocks = document.blocks
+        source = document.source
         textView.textStorage?.setAttributedString(document.text)
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         textView.scroll(.zero)
@@ -234,10 +241,9 @@ public final class MarkdownView: NSView {
     /// The block's rect in text-view coordinates. Lays out only that block's range.
     private func frame(of block: BlockInfo) -> NSRect {
         guard let storage = textView.textStorage, let layoutManager = textView.layoutManager,
-              let container = textView.textContainer, NSMaxRange(block.range) <= storage.length, block.range.length > 0
+              NSMaxRange(block.range) <= storage.length, block.range.length > 0
         else { return .zero }
         let origin = textView.textContainerOrigin
-        let glyphs = layoutManager.glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
         if block.kind == .tableCell,
            let cell = (storage.attribute(.paragraphStyle, at: block.range.location, effectiveRange: nil) as? NSParagraphStyle)?
                .textBlocks.last {
@@ -247,8 +253,15 @@ public final class MarkdownView: NSView {
             layoutManager.ensureLayout(forGlyphRange: cellGlyphs)
             return layoutManager.boundsRect(for: cell, glyphRange: cellGlyphs).offsetBy(dx: origin.x, dy: origin.y)
         }
+        return columnRect(block.range)
+    }
+
+    /// The rect of a character range, run to the column's right edge so every block's button lines up.
+    private func columnRect(_ range: NSRange) -> NSRect {
+        guard let layoutManager = textView.layoutManager, let container = textView.textContainer else { return .zero }
+        let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
         let r = layoutManager.boundingRect(forGlyphRange: glyphs, in: container)
-        // Run to the column's right edge so every block's button lines up.
+        let origin = textView.textContainerOrigin
         return NSRect(x: r.minX - 8, y: r.minY - 4, width: container.size.width - r.minX + 16, height: r.height + 8)
             .offsetBy(dx: origin.x, dy: origin.y)
     }
@@ -283,14 +296,21 @@ public final class MarkdownView: NSView {
         } else {
             blockButton.frame = NSRect(x: rect.maxX + 4, y: rect.minY, width: s, height: s)
             keepZone = rect.union(blockButton.frame)
+            if hit.block.kind == .heading {
+                // Below the heading's button: the margin is too narrow for two side by side.
+                sectionButton.frame = blockButton.frame.offsetBy(dx: 0, dy: s + 4)
+                sectionButton.configure(hit.block, label: "Copy section", symbol: "list.bullet.below.rectangle")
+                keepZone = keepZone.union(sectionButton.frame)
+            }
         }
         keepZone = keepZone.insetBy(dx: -6, dy: -6)
         highlight.isHidden = false
         blockButton.isHidden = false
         tableButton.isHidden = hit.table == nil
+        sectionButton.isHidden = hit.block.kind != .heading
 
         guard wasHidden, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let views: [NSView] = [highlight, blockButton, tableButton]
+        let views: [NSView] = [highlight, blockButton, tableButton, sectionButton]
         views.forEach { $0.alphaValue = 0 }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.12
@@ -304,12 +324,99 @@ public final class MarkdownView: NSView {
         highlight.isHidden = true
         blockButton.isHidden = true
         tableButton.isHidden = true
+        sectionButton.isHidden = true
     }
 
-    @objc private func copyBlock(_ sender: CopyButton) {
-        guard let block = sender.block else { return }
+    /// While the pointer is on the section button, the highlight covers what it copies.
+    private func previewSection(_ entered: Bool) {
+        guard let heading = hovered, heading.kind == .heading, !highlight.isHidden else { return }
+        guard entered else { highlight.frame = frame(of: heading); return }
+        let section = section(of: heading)
+        // A table cell's frame takes in its padding and border, which the text's own rect leaves out.
+        highlight.frame = columnRect(section.range).union(section.blocks.last.map(frame(of:)) ?? .zero)
+    }
+
+    // MARK: Copy
+
+    enum CopyFormat: Int, CaseIterable {
+        case plain, markdown, html, formatted
+
+        var title: String {
+            switch self {
+            case .plain: "Copy as Plain Text"
+            case .markdown: "Copy as Markdown"
+            case .html: "Copy as HTML"
+            case .formatted: "Copy as Formatted Text"
+            }
+        }
+    }
+
+    private func formatMenu() -> NSMenu {
+        let menu = NSMenu()
+        for format in CopyFormat.allCases {
+            let item = NSMenuItem(title: format.title, action: #selector(copyAs(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = format.rawValue
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func copyBlock(_ sender: CopyButton) { copy(sender, as: .plain) }
+
+    @objc private func copyAs(_ item: NSMenuItem) {
+        guard let format = CopyFormat(rawValue: item.tag) else { return }
+        copy(item.menu === sectionButton.menu ? sectionButton : tableButton, as: format)
+    }
+
+    /// The section button copies the heading's section; the others their block. Markdown and HTML come
+    /// from the source lines, so only tables and sections have them.
+    func copy(_ button: CopyButton, as format: CopyFormat) {
+        guard let block = button.block else { return }
+        let section = button === sectionButton ? section(of: block) : nil
+        let plain = { section.map { self.plainText($0.blocks) } ?? block.copyText }
+        let markdown = { MarkdownRenderer.lines(section?.lines ?? block.sourceLines, of: self.source) }
         pasteboard.clearContents()
-        pasteboard.setString(block.copyText, forType: .string)
-        sender.flashCopied()
+        switch format {
+        case .plain: pasteboard.setString(plain(), forType: .string)
+        case .markdown: pasteboard.setString(markdown(), forType: .string)
+        case .html: pasteboard.setString(MarkdownRenderer.html(markdown()), forType: .string)
+        case .formatted:
+            // Without the charset, some apps read pasted HTML as Latin-1.
+            pasteboard.setString("<meta charset=\"utf-8\">" + MarkdownRenderer.html(markdown()), forType: .html)
+            pasteboard.setString(plain(), forType: .string)
+        }
+        button.flashCopied()
+    }
+
+    /// A heading's blocks up to the next heading of its level or higher, their source lines and rendered range.
+    func section(of heading: BlockInfo) -> (blocks: ArraySlice<BlockInfo>, lines: Range<Int>, range: NSRange) {
+        let start = Self.firstBlock(endingAfter: heading.range.location, in: blocks)
+        guard start < blocks.count, blocks[start] === heading else { return ([heading], heading.sourceLines, heading.range) }
+        let end = blocks[(start + 1)...].firstIndex { $0.kind == .heading && $0.level <= heading.level } ?? blocks.count
+        let lines = heading.sourceLines.lowerBound..<(end < blocks.count ? blocks[end].sourceLines.lowerBound : Int.max)
+        let range = NSRange(location: heading.range.location, length: NSMaxRange(blocks[end - 1].range) - heading.range.location)
+        return (blocks[start..<end], lines, range)
+    }
+
+    /// Blocks as plain text: a table as TSV, a list item with its marker, a blank line between blocks but not list items.
+    private func plainText(_ blocks: ArraySlice<BlockInfo>) -> String {
+        let rendered = (textView.textStorage?.string ?? "") as NSString
+        var out = "", previous: BlockInfo?
+        for block in blocks {
+            let unit = block.parent ?? block  // a cell stands for its table
+            guard unit !== previous else { continue }
+            var text = unit.copyText
+            if unit.kind == .listItem {
+                // The rendered text has the marker, then a tab: "•\tone".
+                text = rendered.substring(with: unit.range).replacingOccurrences(of: "\u{2028}", with: "\n")
+                if let tab = text.firstIndex(of: "\t") { text.replaceSubrange(tab...tab, with: " ") }
+                while text.last?.isNewline == true { text.removeLast() }
+            }
+            if let previous { out += previous.kind == .listItem && unit.kind == .listItem ? "\n" : "\n\n" }
+            out += text
+            previous = unit
+        }
+        return out
     }
 }

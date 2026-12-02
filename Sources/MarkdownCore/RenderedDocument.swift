@@ -14,6 +14,10 @@ public final class BlockInfo: NSObject, @unchecked Sendable {
     public let parent: BlockInfo?
     /// Character range in the rendered string. Written once by the renderer.
     public internal(set) var range = NSRange(location: 0, length: 0)
+    /// 1–6 for a heading, else 0.
+    public internal(set) var level = 0
+    /// Zero-based source lines of a table, or a heading's first line. The Markdown and HTML copies are cut from them.
+    public internal(set) var sourceLines = 0..<0
 
     public init(kind: BlockKind, copyText: String, parent: BlockInfo? = nil) {
         self.kind = kind
@@ -28,4 +32,6 @@ public struct RenderedDocument {
     public let text: NSAttributedString
     /// Innermost blocks in document order; ranges are disjoint. Tables are reached through their cells' `parent`.
     public let blocks: [BlockInfo]
+    /// The Markdown that was rendered.
+    public internal(set) var source = ""
 }

@@ -7,7 +7,7 @@ PREVIEW IN FINDER
 Select a Markdown file in Finder and press Space to see it typeset with Quick Look.
 
 HOVER TO COPY
-Every paragraph, heading, list item and code block shows a copy button when you point at it. In tables you can copy a single cell or the whole table, as tab-separated text that pastes cleanly into a spreadsheet.
+Every paragraph, heading, list item and code block shows a copy button when you point at it. In tables you can copy a single cell or the whole table, as tab-separated text that pastes cleanly into a spreadsheet. A heading's second button copies its whole section. Right-click a table's or section's button to copy it as Markdown, HTML or formatted text.
 
 GITHUB-FLAVORED MARKDOWN
 Tables, task lists and strikethrough, parsed by cmark-gfm.

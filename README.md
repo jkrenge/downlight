@@ -17,7 +17,7 @@
 
 - **Opens `.md` files in their own window.** Double-click a file, drag it onto the Dock icon, or use File › Open (⌘O).
 - **Previews in Finder.** Select a Markdown file and press Space to see it typeset with Quick Look.
-- **Hover to copy.** Every paragraph, heading, list item and code block shows a copy button when you point at it. In tables you can copy a single cell or the whole table, as tab-separated text that pastes cleanly into a spreadsheet.
+- **Hover to copy.** Every paragraph, heading, list item and code block shows a copy button when you point at it. In tables you can copy a single cell or the whole table, as tab-separated text that pastes cleanly into a spreadsheet. A heading's second button copies its whole section. Right-click a table's or section's button to copy it as Markdown, HTML or formatted text.
 - **Opens files from links.** `downlight:///Users/me/notes.md` or `downlight://~/notes.md` opens the file in Downlight (percent-encode spaces).
 - **GitHub-flavored Markdown.** Tables, task lists and strikethrough, parsed by [cmark-gfm](https://github.com/swiftlang/swift-cmark).
 - **Light and dark mode**, and Find (⌘F) in every document.

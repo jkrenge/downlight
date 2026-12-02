@@ -64,6 +64,26 @@ private func substring(_ s: NSAttributedString, _ range: NSRange) -> String {
     #expect(after.kind == .paragraph && after.copyText == "After")
 }
 
+@Test func headingsAndTablesKnowTheirSourceLines() throws {
+    let markdown = "\u{FEFF}# One\r\n\r\nText\rSetext\n---\n\nIntro\n| a | b |\n|---|---|\n| c | d |\n\n## Two\n"
+    let doc = MarkdownRenderer.render(markdown)
+    #expect(doc.source == markdown)
+    let headings = doc.blocks.filter { $0.kind == .heading }
+    #expect(headings.map(\.level) == [1, 2, 2])
+    #expect(headings.map(\.sourceLines) == [0..<1, 2..<3, 11..<12])
+    let table = try #require(doc.blocks.first { $0.parent != nil }?.parent)
+    // Not from "Intro": cmark counts the paragraph above the header as the table's start.
+    #expect(MarkdownRenderer.lines(table.sourceLines, of: markdown) == "| a | b |\n|---|---|\n| c | d |")
+    #expect(MarkdownRenderer.lines(0..<3, of: markdown) == "# One\r\n\r\nText")
+    #expect(MarkdownRenderer.lines(11..<Int.max, of: markdown) == "## Two")
+}
+
+@Test func htmlRendersExtensionsAndDropsRawHTML() {
+    let html = MarkdownRenderer.html("| a |\n|---|\n| ~~b~~ |\n\n<script>x</script>\n")
+    #expect(html.contains("<table>") && html.contains("<del>b</del>"))
+    #expect(!html.contains("<script>"))
+}
+
 @Test func tableTSVEscapesTabs() throws {
     let doc = MarkdownRenderer.render("| a | b |\n|---|---|\n| x\ty | z<br>w |\n")
     let table = try #require(doc.blocks.first?.parent)
@@ -207,7 +227,8 @@ private func substring(_ s: NSAttributedString, _ range: NSRange) -> String {
             out.append("\(r) \(f.fontName) \(f.pointSize) \(p.paragraphSpacingBefore) \(p.headIndent) \(p.firstLineHeadIndent) "
                 + "\(p.textBlocks.count) \(a[.link] ?? "-") \(a[.strikethroughStyle] ?? "-")")
         }
-        out += doc.blocks.map { "\($0.kind) \($0.range) \($0.copyText) \($0.parent?.copyText ?? "-")" }
+        out += doc.blocks.map { "\($0.kind) \($0.range) \($0.copyText) \($0.parent?.copyText ?? "-") \($0.level) \($0.sourceLines)" }
+        out += doc.blocks.filter { $0.parent != nil && $0.parent?.range.location == $0.range.location }.map { "\($0.parent!.sourceLines)" }
         return out
     }
     let docs = [

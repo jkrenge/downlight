@@ -111,6 +111,43 @@ struct ViewTests {
         #expect(pasteboard.string(forType: .string) == "Hello world")
     }
 
+    @Test func sectionAndTableCopyFormats() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let markdown = "# Top\n\n## Part\n\nSome *text*\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n### Sub\n\nDeep\n\n## Next\n"
+        let rendered = MarkdownRenderer.render(markdown)
+        let view = MarkdownView(frame: NSRect(x: 0, y: 0, width: 1000, height: 600))
+        view.pasteboard = pasteboard
+        view.display(rendered)
+        let part = try #require(rendered.blocks.first { $0.copyText == "Part" })
+        view.show(try #require(MarkdownView.hit(in: rendered.blocks, text: rendered.text, at: part.range.location)))
+        #expect(!view.sectionButton.isHidden && view.sectionButton.menu != nil && view.blockButton.menu == nil)
+        #expect(view.sectionButton.frame.minY > view.blockButton.frame.maxY)
+
+        view.blockButton.performClick(nil)
+        #expect(pasteboard.string(forType: .string) == "Part")
+        view.sectionButton.performClick(nil)
+        #expect(pasteboard.string(forType: .string) == "Part\n\nSome text\n\n• one\n• two\n\na\tb\n1\t2\n\nSub\n\nDeep")
+        view.copy(view.sectionButton, as: .markdown)
+        #expect(pasteboard.string(forType: .string)
+            == "## Part\n\nSome *text*\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n### Sub\n\nDeep")
+        view.copy(view.sectionButton, as: .html)
+        #expect(pasteboard.string(forType: .string)?.hasPrefix("<h2>Part</h2>\n<p>Some <em>text</em></p>") == true)
+        view.copy(view.sectionButton, as: .formatted)
+        #expect(pasteboard.string(forType: .html)?.contains("<h3>Sub</h3>") == true)
+        #expect(pasteboard.string(forType: .string)?.hasPrefix("Part\n\nSome text") == true)
+
+        let cell = try #require(rendered.blocks.first { $0.parent != nil })
+        view.show(try #require(MarkdownView.hit(in: rendered.blocks, text: rendered.text, at: cell.range.location)))
+        #expect(view.sectionButton.isHidden)
+        view.copy(view.tableButton, as: .markdown)
+        #expect(pasteboard.string(forType: .string) == "| a | b |\n|---|---|\n| 1 | 2 |")
+
+        // The last section runs to the end of the document.
+        let next = try #require(rendered.blocks.last)
+        #expect(view.section(of: next).lines == 17..<Int.max)
+    }
+
     @Test func rightAlignedCellButtonSitsAtLeftEdge() throws {
         let rendered = MarkdownRenderer.render("| Name | Count |\n|:--|--:|\n| Apple | 1,204 |")
         let view = MarkdownView(frame: NSRect(x: 0, y: 0, width: 1000, height: 600))

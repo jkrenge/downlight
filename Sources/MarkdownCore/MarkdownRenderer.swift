@@ -24,7 +24,7 @@ public enum MarkdownRenderer {
         markdown.withUTF8 { u in
             let n = u.count
             let mayHaveLinkDefinitions = memmem(u.baseAddress, n, "]:", 2) != nil
-            var start = 0, size = pieceSize
+            var start = 0, size = pieceSize, startLine = 0
             while start < n {
                 var end = mayHaveLinkDefinitions ? n : min(n, start + size)
                 end = u[end...].firstIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? n
@@ -49,29 +49,68 @@ public enum MarkdownRenderer {
                 var stop = last
                 while let s = stop, let p = cmark_node_previous(s), cmark_node_get_start_line(p) == 0 { stop = p }
                 // Each top-level block is freed once rendered, so the whole tree and the whole output never coexist.
+                builder.lineBase = startLine
                 while let block = cmark_node_first_child(document), block != stop {
                     builder.visit(block)
                     cmark_node_free(block)
                 }
+                startLine += Int(line) - 1
                 start = next
                 size = pieceSize
             }
         }
-        return builder.finish()
+        var document = builder.finish()
+        document.source = markdown
+        return document
     }
 
     /// The document and the number of lines ended in `bytes`.
     private static func parse(_ bytes: UnsafeBufferPointer<UInt8>) -> (Node, Int32) {
-        // No smart punctuation, so quotes and dashes render as typed.
-        cmark_gfm_core_extensions_ensure_registered()
-        let parser = cmark_parser_new(CMARK_OPT_TABLE_SPANS)
+        let parser = makeParser()
         defer { cmark_parser_free(parser) }
-        for name in ["table", "strikethrough", "tasklist"] {
-            cmark_parser_attach_syntax_extension(parser, cmark_find_syntax_extension(name))
-        }
         cmark_parser_feed(parser, bytes.baseAddress, bytes.count)
         let lines = cmark_parser_get_line_number(parser)  // finish resets it
         return (cmark_parser_finish(parser)!, lines)
+    }
+
+    private static func makeParser() -> UnsafeMutablePointer<cmark_parser> {
+        // No smart punctuation, so quotes and dashes render as typed.
+        cmark_gfm_core_extensions_ensure_registered()
+        let parser = cmark_parser_new(CMARK_OPT_TABLE_SPANS)!
+        for name in ["table", "strikethrough", "tasklist"] {
+            cmark_parser_attach_syntax_extension(parser, cmark_find_syntax_extension(name))
+        }
+        return parser
+    }
+
+    /// HTML for a Markdown fragment. Raw HTML in it is left out (cmark's safe mode).
+    public static func html(_ markdown: String) -> String {
+        let parser = makeParser()
+        defer { cmark_parser_free(parser) }
+        var markdown = markdown
+        markdown.withUTF8 { cmark_parser_feed(parser, $0.baseAddress, $0.count) }
+        let document = cmark_parser_finish(parser)
+        defer { cmark_node_free(document) }
+        guard let html = cmark_render_html(document, CMARK_OPT_DEFAULT, cmark_parser_get_syntax_extensions(parser)) else { return "" }
+        defer { free(html) }
+        return String(cString: html)
+    }
+
+    /// Zero-based `lines` of `source`, with line ends as cmark counts them (\n, \r\n, \r), trailing whitespace trimmed.
+    public static func lines(_ lines: Range<Int>, of source: String) -> String {
+        var source = source
+        var slice: String = source.withUTF8 { u in
+            var line = 0, lo = lines.lowerBound == 0 ? 0 : u.count, hi = u.count
+            for i in u.indices where u[i] == 0x0A || (u[i] == 0x0D && (i + 1 == u.count || u[i + 1] != 0x0A)) {
+                line += 1
+                if line == lines.lowerBound { lo = i + 1 }
+                if line == lines.upperBound { hi = i + 1; break }
+            }
+            return lo < hi ? String(decoding: UnsafeBufferPointer(rebasing: u[lo..<hi]), as: UTF8.self) : ""
+        }
+        while slice.last?.isWhitespace == true { slice.removeLast() }
+        if slice.first == "\u{FEFF}" { slice.removeFirst() }
+        return slice
     }
 }
 
@@ -140,6 +179,7 @@ private struct PendingCell {
 
 private struct RenderBuilder {
     let baseURL: URL?
+    var lineBase = 0  // source line of the current piece's first line
 
     // Output: text is collected in one String and attributes are applied in one pass at the end.
     var text = ""
@@ -544,8 +584,16 @@ private struct RenderBuilder {
         } else {
             p = paragraph(before: before, indent: indent)
         }
-        endBlock(hasMarker && kind == .paragraph ? .listItem : kind, copyText: copyText, paragraph: p)
+        let info = endBlock(hasMarker && kind == .paragraph ? .listItem : kind, copyText: copyText, paragraph: p)
+        if case .heading(let level) = role, let info {
+            info.level = level
+            // Only the first line: a section runs from it, and cmark's end line for a setext heading can run past the underline.
+            let line = sourceLine(cmark_node_get_start_line(node))
+            info.sourceLines = line..<line + 1
+        }
     }
+
+    func sourceLine(_ cmarkLine: Int32) -> Int { lineBase + Int(cmarkLine) - 1 }
 
     // MARK: Code
 
@@ -711,6 +759,9 @@ private struct RenderBuilder {
         }.joined(separator: "\n")
         let tableInfo = BlockInfo(kind: .table, copyText: tsv)
         tableInfo.range = NSRange(location: tableStart, length: length - tableStart)
+        // One line per row plus the delimiter row. The table's start line can be that of paragraph lines cmark split off it.
+        let lastLine = sourceLine(cmark_node_get_end_line(table))
+        tableInfo.sourceLines = lastLine - rows.count - (head == nil ? 0 : 1)..<lastLine + 1
         for cell in cells.joined() {
             let info = BlockInfo(kind: .tableCell, copyText: cell.text, parent: tableInfo)
             info.range = cell.range

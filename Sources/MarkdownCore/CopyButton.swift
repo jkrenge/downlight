@@ -3,6 +3,9 @@ import AppKit
 /// Hover copy button; MarkdownView moves it to whichever block is under the pointer.
 final class CopyButton: NSButton {
     private(set) var block: BlockInfo?
+    private var label = "", symbol = ""
+    /// Called with true when the pointer enters the button, false when it leaves.
+    var onHover: ((Bool) -> Void)?
     private var isHovering = false { didSet { contentTintColor = isHovering ? .labelColor : .secondaryLabelColor } }
     private var resetTask: Task<Void, Never>?
 
@@ -18,13 +21,18 @@ final class CopyButton: NSButton {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    func configure(_ block: BlockInfo) {
+    func configure(_ block: BlockInfo, label: String? = nil, symbol: String = "doc.on.doc") {
         self.block = block
+        self.label = label ?? "Copy \(block.kind.displayName)"
+        self.symbol = symbol
+        reset()
+    }
+
+    private func reset() {
         resetTask?.cancel()
-        let label = "Copy \(block.kind.displayName)"
-        toolTip = label
+        toolTip = menu == nil ? label : "\(label) – right-click for Markdown, HTML and more"
         setAccessibilityLabel(label)
-        setSymbol("doc.on.doc")
+        setSymbol(symbol)
     }
 
     func flashCopied() {
@@ -34,8 +42,8 @@ final class CopyButton: NSButton {
         resetTask?.cancel()
         resetTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
-            guard !Task.isCancelled, let self, let block = self.block else { return }
-            self.configure(block)
+            guard !Task.isCancelled, let self else { return }
+            self.reset()
         }
     }
 
@@ -54,8 +62,15 @@ final class CopyButton: NSButton {
     }
 
     // No super: NSView would forward these up the responder chain to MarkdownView.
-    override func mouseEntered(with event: NSEvent) { isHovering = true }
-    override func mouseExited(with event: NSEvent) { isHovering = false }
+    override func mouseEntered(with event: NSEvent) {
+        isHovering = true
+        onHover?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovering = false
+        onHover?(false)
+    }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
 }
