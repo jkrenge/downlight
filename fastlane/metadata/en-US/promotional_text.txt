@@ -1,0 +1,1 @@
+A fast, native Markdown viewer with Quick Look previews and hover-to-copy for every paragraph, code block and table cell.

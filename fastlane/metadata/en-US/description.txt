@@ -1,0 +1,20 @@
+Downlight is a fast, native Markdown viewer for macOS. Open a .md file and read it beautifully typeset, in light or dark mode, without a web view.
+
+OPEN FILES INSTANTLY
+Double-click a Markdown file, drag it onto the Dock icon, or use File > Open. Each document opens in its own window. Downlight can become your default Markdown viewer with one click.
+
+PREVIEW IN FINDER
+Select a Markdown file in Finder and press Space to see it typeset with Quick Look.
+
+HOVER TO COPY
+Every paragraph, heading, list item and code block shows a copy button when you point at it. In tables you can copy a single cell or the whole table, as tab-separated text that pastes cleanly into a spreadsheet.
+
+GITHUB-FLAVORED MARKDOWN
+Tables, task lists and strikethrough, parsed by cmark-gfm.
+
+FAST AND LIGHT
+Written in Swift with AppKit and TextKit. Large files parse in pieces, so a 1 MB file renders in about 75 ms and memory stays low.
+
+Also included: Find (Command-F) in every document, full-screen reading, and window positions that are remembered.
+
+Downlight collects no data. It only reads the files you open.

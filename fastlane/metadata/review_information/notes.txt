@@ -1,0 +1,1 @@
+No account needed. Open any .md file (File > Open) to view it. The Quick Look extension previews Markdown files when you press Space in Finder.

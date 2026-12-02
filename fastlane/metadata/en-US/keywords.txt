@@ -1,0 +1,1 @@
+markdown,md,viewer,reader,quick look,preview,readme,gfm,documentation,notes,text,copy
