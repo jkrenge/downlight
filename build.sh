@@ -11,11 +11,10 @@ xcodegen generate --quiet
 
 if [[ "${1:-}" == "appstore" ]]; then
     # The App Store requires App Sandbox; local builds stay unsandboxed so downlight:// links can open any path.
-    # The override reaches both targets, which is fine: the extension's entitlements are identical.
     xcodebuild -project Downlight.xcodeproj -scheme Downlight -configuration Release \
         -archivePath build/Downlight.xcarchive archive -allowProvisioningUpdates -quiet \
         CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM=W7QGTVUD84 \
-        CODE_SIGN_ENTITLEMENTS=App/Downlight.entitlements \
+        APP_ENTITLEMENTS=App/Downlight.entitlements \
         CURRENT_PROJECT_VERSION="${BUILD_NUMBER:-$(date +%Y%m%d%H%M)}"
     xcodebuild -exportArchive -archivePath build/Downlight.xcarchive -exportOptionsPlist ExportOptions.plist \
         -exportPath build/export -allowProvisioningUpdates

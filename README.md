@@ -4,7 +4,7 @@
 
 <h1 align="center">Downlight</h1>
 
-<p align="center">A fast, native Markdown viewer for macOS, with Quick Look previews and hover-to-copy.</p>
+<p align="center">A fast, native Markdown viewer for macOS, with Quick Look previews, hover-to-copy and simple editing.</p>
 
 <p align="center">
   <picture>
@@ -18,6 +18,7 @@
 - **Opens `.md` files in their own window.** Double-click a file, drag it onto the Dock icon, or use File › Open (⌘O).
 - **Previews in Finder.** Select a Markdown file and press Space to see it typeset with Quick Look.
 - **Hover to copy.** Every paragraph, heading, list item and code block shows a copy button when you point at it. In tables you can copy a single cell or the whole table, as tab-separated text that pastes cleanly into a spreadsheet. A heading's second button copies its whole section. Right-click a table's or section's button to copy it as Markdown, HTML or formatted text.
+- **Simple editing.** Click the pencil (or ⇧⌘E) to edit a Markdown file's source, and ⌘S to save. File > New starts a blank page. Plain-text files open ready to edit.
 - **Opens files from links.** `downlight:///Users/me/notes.md` or `downlight://~/notes.md` opens the file in Downlight (percent-encode spaces).
 - **GitHub-flavored Markdown.** Tables, task lists and strikethrough, parsed by [cmark-gfm](https://github.com/swiftlang/swift-cmark).
 - **Light and dark mode**, and Find (⌘F) in every document.

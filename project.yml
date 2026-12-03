@@ -27,6 +27,8 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         # App/AppIcon.icon is an Icon Composer file; actool also emits AppIcon.icns for macOS 14–15.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Empty for local builds (unsandboxed); ./build.sh appstore sets it.
+        CODE_SIGN_ENTITLEMENTS: $(APP_ENTITLEMENTS)
     dependencies:
       - package: MarkdownCore
       - target: DownlightPreview

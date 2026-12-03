@@ -4,23 +4,23 @@ import os
 import UniformTypeIdentifiers
 
 private let log = Logger(subsystem: "io.github.jkrenge.downlight", category: "app")
-private let markdownType = UTType("net.daringfireball.markdown") ?? .plainText
 private let offeredDefaultKey = "DidOfferDefaultHandler"
+private let folderBookmarksKey = "FolderBookmarks"
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private static let frameName = "DocumentWindow"
-    private var windows: [URL: NSWindow] = [:]
-    private var cascadePoint = NSPoint.zero
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Whether something asked to open a file at launch, so the Open panel isn't shown as well.
+    private var receivedOpenRequest = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
+        restoreFolderAccess()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Files passed at launch arrive via application(_:open:) around now; wait one turn before deciding.
         DispatchQueue.main.async { [self] in
-            if windows.isEmpty { showOpenPanel(nil) }
+            if !receivedOpenRequest { showOpenPanel(nil) }
             if !UserDefaults.standard.bool(forKey: offeredDefaultKey) {
                 UserDefaults.standard.set(true, forKey: offeredDefaultKey)
                 if !isDefaultHandler { makeDefault(nil) }
@@ -28,9 +28,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// The folder prompt is the only window while it asks; closing it must not quit before the file opens.
+    private var isAskingForFolder = false
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !isAskingForFolder }
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { false }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        receivedOpenRequest = true
         urls.map(Self.fileURL).forEach(open)
     }
 
@@ -42,51 +47,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return URL(fileURLWithPath: path.hasPrefix("~") ? (path as NSString).expandingTildeInPath : "/" + path)
     }
 
-    // MARK: Windows
+    // MARK: Opening
 
     private func open(_ url: URL) {
-        let url = url.standardizedFileURL
-        if let window = windows[url] {
-            window.makeKeyAndOrderFront(nil)
+        if Self.isSandboxed, !Self.canRead(url) {
+            askForFolder(containing: url)
             return
         }
-        let view = MarkdownView(frame: NSRect(x: 0, y: 0, width: 900, height: 1000))
-        let window = NSWindow(
-            contentRect: view.frame,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = view
-        window.title = url.lastPathComponent
-        window.representedURL = url
-        window.delegate = self
-        // Only one open window can own an autosave name; the rest cascade from it.
-        if !window.setFrameAutosaveName(Self.frameName) {
-            window.setFrameUsingName(Self.frameName)
-        } else if !window.setFrameUsingName(Self.frameName) {
-            window.center()
+        NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, error in
+            if let error, (error as? CocoaError)?.code != .userCancelled { NSApp.presentError(error) }
         }
-        cascadePoint = window.cascadeTopLeft(from: cascadePoint)
-        windows[url] = window
-        window.makeKeyAndOrderFront(nil)
-        view.load(url: url)
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow else { return }
-        windows = windows.filter { $0.value !== window }
     }
 
     @objc func showOpenPanel(_ sender: Any?) {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [markdownType]
+        panel.allowedContentTypes = [markdownType, .plainText]
         panel.allowsMultipleSelection = true
         panel.begin { [self] response in
             if response == .OK {
                 panel.urls.forEach(open)
-            } else if windows.isEmpty {
-                NSApp.terminate(nil)
+            } else if NSDocumentController.shared.documents.isEmpty {
+                // Nothing to read: start a blank page to type in.
+                NSDocumentController.shared.newDocument(nil)
             }
+        }
+    }
+
+    // MARK: Folder access
+
+    // The App Store build is sandboxed: it can read files the user opened, but not a path from a downlight:// link.
+    // Once the user allows a folder, a bookmark keeps that access for links into it from then on.
+
+    private static var isSandboxed: Bool { ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil }
+
+    /// False only when the sandbox refuses the file; a missing file is left for the document to report.
+    private static func canRead(_ url: URL) -> Bool {
+        do {
+            try FileHandle(forReadingFrom: url).close()
+            return true
+        } catch {
+            let error = error as NSError
+            // FileHandle reports the sandbox's refusal as a write error (513) even when opening for reading.
+            let refused: [CocoaError.Code] = [.fileReadNoPermission, .fileWriteNoPermission]
+            return !(error.domain == NSCocoaErrorDomain && refused.map(\.rawValue).contains(error.code)
+                || error.domain == NSPOSIXErrorDomain && [EPERM, EACCES].contains(Int32(error.code)))
+        }
+    }
+
+    private func restoreFolderAccess() {
+        let saved = UserDefaults.standard.array(forKey: folderBookmarksKey) as? [Data] ?? []
+        let kept = saved.compactMap { data -> Data? in
+            var stale = false
+            guard let folder = try? URL(resolvingBookmarkData: data, options: .withSecurityScope, bookmarkDataIsStale: &stale),
+                  folder.startAccessingSecurityScopedResource() else { return nil }
+            return stale ? (try? folder.bookmarkData(options: .withSecurityScope)) ?? data : data
+        }
+        if kept != saved { UserDefaults.standard.set(kept, forKey: folderBookmarksKey) }
+    }
+
+    private func askForFolder(containing url: URL) {
+        let panel = NSOpenPanel()
+        panel.message = "To open “\(url.lastPathComponent)” from a link, allow Downlight to read its folder. "
+            + "Choose a folder further up to allow links to everything inside it."
+        panel.prompt = "Allow"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.showsHiddenFiles = true
+        panel.directoryURL = url.deletingLastPathComponent()
+        isAskingForFolder = true
+        panel.begin { [self] response in
+            isAskingForFolder = false
+            guard response == .OK, let folder = panel.url else {
+                if NSDocumentController.shared.documents.isEmpty { NSApp.terminate(nil) }
+                return
+            }
+            do {
+                let bookmark = try folder.bookmarkData(options: .withSecurityScope)
+                let saved = UserDefaults.standard.array(forKey: folderBookmarksKey) as? [Data] ?? []
+                UserDefaults.standard.set(saved + [bookmark], forKey: folderBookmarksKey)
+            } catch {
+                log.error("Saving folder access failed: \(error.localizedDescription, privacy: .public)")
+            }
+            // The panel's own grant lasts until quit; asks again if the chosen folder doesn't hold the file.
+            open(url)
         }
     }
 
@@ -121,12 +164,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         app.addItem(withTitle: "Quit Downlight", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = submenu(in: main, "File")
+        file.addItem(withTitle: "New", action: #selector(NSDocumentController.newDocument(_:)), keyEquivalent: "n")
         file.addItem(withTitle: "Open…", action: #selector(showOpenPanel(_:)), keyEquivalent: "o")
         file.addItem(.separator())
         file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        file.addItem(withTitle: "Save", action: #selector(NSDocument.save(_:)), keyEquivalent: "s")
+        file.addItem(withTitle: "Save As…", action: #selector(NSDocument.saveAs(_:)), keyEquivalent: "s")
+            .keyEquivalentModifierMask = [.command, .shift]
 
         let edit = submenu(in: main, "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+            .keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
         let find = NSMenu(title: "Find")
@@ -144,6 +197,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         let view = submenu(in: main, "View")
+        view.addItem(withTitle: "Edit Markdown", action: #selector(DocumentWindowController.toggleEditing(_:)), keyEquivalent: "e")
+            .keyEquivalentModifierMask = [.command, .shift]
+        view.addItem(.separator())
         view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
             .keyEquivalentModifierMask = [.command, .control]
 

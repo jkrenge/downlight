@@ -8,7 +8,7 @@ public final class MarkdownView: NSView {
     private static let maxTextWidth: CGFloat = 820
     private static let buttonSize: CGFloat = 22
 
-    let textView: NSTextView
+    public let textView: NSTextView
     let blockButton = CopyButton()
     let tableButton = CopyButton()
     /// Beside a heading's own button: copies the heading and everything up to the next heading of its level or higher.
@@ -101,6 +101,21 @@ public final class MarkdownView: NSView {
             guard !Task.isCancelled else { return }
             self?.apply(document)
         }
+    }
+
+    /// Renders `markdown` off the main thread, then displays it.
+    public func load(markdown: String, baseURL: URL?) {
+        loadTask?.cancel()
+        loadTask = Task { [weak self] in
+            let document = await Self.render(markdown, baseURL: baseURL)
+            guard !Task.isCancelled else { return }
+            self?.apply(document)
+        }
+    }
+
+    @concurrent
+    private nonisolated static func render(_ markdown: String, baseURL: URL?) async -> sending RenderedDocument {
+        MarkdownRenderer.render(markdown, baseURL: baseURL)
     }
 
     @concurrent
