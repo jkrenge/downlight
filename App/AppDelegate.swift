@@ -9,22 +9,15 @@ private let folderBookmarksKey = "FolderBookmarks"
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// Whether something asked to open a file at launch, so the Open panel isn't shown as well.
-    private var receivedOpenRequest = false
-
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
         restoreFolderAccess()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Files passed at launch arrive via application(_:open:) around now; wait one turn before deciding.
-        DispatchQueue.main.async { [self] in
-            if !receivedOpenRequest { showOpenPanel(nil) }
-            if !UserDefaults.standard.bool(forKey: offeredDefaultKey) {
-                UserDefaults.standard.set(true, forKey: offeredDefaultKey)
-                if !isDefaultHandler { makeDefault(nil) }
-            }
+        if !UserDefaults.standard.bool(forKey: offeredDefaultKey) {
+            UserDefaults.standard.set(true, forKey: offeredDefaultKey)
+            if !isDefaultHandler { makeDefault(nil) }
         }
     }
 
@@ -32,10 +25,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isAskingForFolder = false
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !isAskingForFolder }
-    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { false }
+    // AppKit asks only when launched without a file or link: people double-click files to read them,
+    // so opening the app on its own gives a blank page to type in.
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { true }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        receivedOpenRequest = true
         urls.map(Self.fileURL).forEach(open)
     }
 
@@ -64,12 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.allowedContentTypes = [markdownType, .plainText]
         panel.allowsMultipleSelection = true
         panel.begin { [self] response in
-            if response == .OK {
-                panel.urls.forEach(open)
-            } else if NSDocumentController.shared.documents.isEmpty {
-                // Nothing to read: start a blank page to type in.
-                NSDocumentController.shared.newDocument(nil)
-            }
+            if response == .OK { panel.urls.forEach(open) }
         }
     }
 
