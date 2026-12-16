@@ -34,7 +34,13 @@ Measured on an Apple silicon Mac.
 
 ## Install
 
-Downlight isn't on the App Store; build it from source.
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask jkrenge/tap/downlight
+```
+
+Or build it from source.
 
 ### Requirements
 
@@ -47,6 +53,7 @@ Downlight isn't on the App Store; build it from source.
 ```bash
 ./build.sh            # Release build into ./build
 ./build.sh install    # also copies to ~/Applications and registers the app and Quick Look extension
+./build.sh release    # notarized zip for a GitHub release and the Homebrew cask (needs the Apple ID in Xcode)
 ```
 
 On first launch Downlight offers once to become the default viewer for Markdown files. You can change this later from the app menu.
