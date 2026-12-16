@@ -13,6 +13,25 @@
   </picture>
 </p>
 
+## Install
+
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask jkrenge/tap/downlight
+```
+
+Or download the zip from the [latest release](https://github.com/jkrenge/downlight/releases/latest) and move Downlight to your Applications folder. It needs macOS 14 or later and runs on Apple silicon and Intel.
+
+On first launch Downlight offers once to become the default viewer for Markdown files. You can change this later from the app menu.
+
+To update or remove it:
+
+```bash
+brew upgrade --cask downlight
+brew uninstall --cask downlight
+```
+
 ## Features
 
 - **Opens `.md` files in their own window.** Double-click a file, drag it onto the Dock icon, or use File › Open (⌘O).
@@ -32,15 +51,7 @@ Downlight is written in Swift with AppKit and TextKit, with no web view. Large f
 
 Measured on an Apple silicon Mac.
 
-## Install
-
-With [Homebrew](https://brew.sh):
-
-```bash
-brew install --cask jkrenge/tap/downlight
-```
-
-Or build it from source.
+## Build from source
 
 ### Requirements
 
@@ -55,8 +66,6 @@ Or build it from source.
 ./build.sh install    # also copies to ~/Applications and registers the app and Quick Look extension
 ./build.sh release    # notarized zip for a GitHub release and the Homebrew cask (needs the Apple ID in Xcode)
 ```
-
-On first launch Downlight offers once to become the default viewer for Markdown files. You can change this later from the app menu.
 
 ## Tests
 
