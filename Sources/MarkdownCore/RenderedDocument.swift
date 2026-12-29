@@ -1,7 +1,7 @@
 import AppKit
 
 public enum BlockKind: Sendable {
-    case paragraph, heading, codeBlock, listItem, table, tableCell
+    case paragraph, heading, codeBlock, listItem, table, tableCell, jsonValue
 }
 
 /// One copyable block: an innermost block (paragraph, heading, code block, list-item text,
@@ -32,6 +32,10 @@ public struct RenderedDocument {
     public let text: NSAttributedString
     /// Innermost blocks in document order; ranges are disjoint. Tables are reached through their cells' `parent`.
     public let blocks: [BlockInfo]
-    /// The Markdown that was rendered.
+    /// The Markdown or JSON that was rendered.
     public internal(set) var source = ""
+    /// The text is formatted JSON: it has no `blocks`, its lines are found when asked for.
+    var isJSON = false
+    /// Shown after the text, but not part of it.
+    var note: NSAttributedString?
 }

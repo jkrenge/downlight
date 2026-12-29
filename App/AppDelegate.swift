@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func showOpenPanel(_ sender: Any?) {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [markdownType, .plainText]
+        panel.allowedContentTypes = [markdownType, .plainText, .json]
         panel.allowsMultipleSelection = true
         panel.begin { [self] response in
             if response == .OK { panel.urls.forEach(open) }
@@ -186,8 +186,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let view = submenu(in: main, "View")
-        view.addItem(withTitle: "Edit Markdown", action: #selector(DocumentWindowController.toggleEditing(_:)), keyEquivalent: "e")
+        view.addItem(withTitle: "Edit Source", action: #selector(DocumentWindowController.toggleEditing(_:)), keyEquivalent: "e")
             .keyEquivalentModifierMask = [.command, .shift]
+        let fold = MarkdownView.foldMenu()
+        for item in fold.items where !item.isSeparatorItem {
+            item.keyEquivalent = String(item.tag)
+            item.keyEquivalentModifierMask = [.command, .option]
+        }
+        view.addItem(withTitle: "Fold JSON", action: nil, keyEquivalent: "").submenu = fold
         view.addItem(.separator())
         view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
             .keyEquivalentModifierMask = [.command, .control]

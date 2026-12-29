@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 let markdownType = UTType("net.daringfireball.markdown") ?? .plainText
 
-/// A Markdown or plain-text file. Markdown opens rendered and can be switched to its source; other text opens as source.
+/// A Markdown, JSON or plain-text file. It opens rendered and can be switched to its source; source code opens as source.
 @objc(Document)
 final class Document: NSDocument {
     private(set) var text = ""
@@ -14,21 +14,26 @@ final class Document: NSDocument {
     /// Nothing is written to the file until Save.
     override class var autosavesInPlace: Bool { false }
 
-    var isMarkdown: Bool { fileType.flatMap(UTType.init)?.conforms(to: markdownType) ?? true }
+    private var type: UTType { fileType.flatMap { UTType($0) } ?? markdownType }
+    var isJSON: Bool { type.conforms(to: .json) }
+    /// Plain text (.txt) is read as Markdown, but not the types that conform to it, such as source code and logs.
+    var isRendered: Bool { type == .plainText || type.conforms(to: markdownType) || isJSON }
 
     private var windowController: DocumentWindowController? { windowControllers.first as? DocumentWindowController }
 
     override func makeWindowControllers() {
-        addWindowController(DocumentWindowController(document: self))
+        let controller = DocumentWindowController(document: self)
+        addWindowController(controller)
+        // Only now does the controller know its document, whose type and folder rendering needs.
+        // A new document or source code opens ready to type; other files open rendered.
+        controller.setEditing(!isRendered || fileURL == nil)
     }
 
     // NSDocument calls these on the main thread unless a subclass opts into concurrent reading or async saving.
 
     override func read(from data: Data, ofType typeName: String) throws {
         MainActor.assumeIsolated {
-            // Latin-1 maps every byte, so a file that isn't UTF-8 still saves back unchanged.
-            (text, encoding) = String(data: data, encoding: .utf8).map { ($0, .utf8) }
-                ?? (String(data: data, encoding: .isoLatin1) ?? "", .isoLatin1)
+            (text, encoding) = MarkdownView.decode(data)
             windowController?.reload()
         }
     }
@@ -91,7 +96,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
         editor.isAutomaticTextReplacementEnabled = false
         editor.isAutomaticSpellingCorrectionEnabled = false
 
-        if document.isMarkdown {
+        if document.isRendered {
             let toolbar = NSToolbar(identifier: "Document")
             toolbar.delegate = self
             toolbar.displayMode = .iconOnly
@@ -99,8 +104,6 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
             window.toolbarStyle = .unifiedCompact
         }
         editor.string = document.text
-        // A new document or plain text opens ready to type; an existing Markdown file opens rendered.
-        setEditing(!document.isMarkdown || document.fileURL == nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -113,11 +116,11 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     }
 
     @objc func toggleEditing(_ sender: Any?) {
-        guard (document as? Document)?.isMarkdown == true else { return }
+        guard (document as? Document)?.isRendered == true else { return }
         setEditing(!isEditing)
     }
 
-    private func setEditing(_ editing: Bool) {
+    func setEditing(_ editing: Bool) {
         isEditing = editing
         editorScroll.isHidden = !editing
         preview.isHidden = editing
@@ -131,10 +134,15 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     }
 
     private func render() {
-        preview.load(markdown: editor.string, baseURL: (document as? NSDocument)?.fileURL?.deletingLastPathComponent())
+        let document = document as? Document
+        if document?.isJSON == true {
+            preview.load(json: editor.string)
+        } else {
+            preview.load(markdown: editor.string, baseURL: document?.fileURL?.deletingLastPathComponent())
+        }
     }
 
-    private var toggleTitle: String { isEditing ? "Show Preview" : "Edit Markdown" }
+    private var toggleTitle: String { isEditing ? "Show Preview" : "Edit Source" }
 
     private func style(_ item: NSToolbarItem) {
         item.label = isEditing ? "Preview" : "Edit"
@@ -145,7 +153,7 @@ final class DocumentWindowController: NSWindowController, NSToolbarDelegate, NSM
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard item.action == #selector(toggleEditing(_:)) else { return true }
         item.title = toggleTitle
-        return (document as? Document)?.isMarkdown == true
+        return (document as? Document)?.isRendered == true
     }
 
     // MARK: Toolbar

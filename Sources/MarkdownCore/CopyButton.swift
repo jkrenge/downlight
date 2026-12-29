@@ -94,6 +94,7 @@ extension BlockKind {
         case .listItem: "list item"
         case .table: "table"
         case .tableCell: "cell"
+        case .jsonValue: "value"
         }
     }
 }
