@@ -87,6 +87,25 @@ struct JSONViewTests {
         #expect(view.jsonValue(at: 0) == full)
     }
 
+    @Test func lineButtonsCopyValueAndPathAndFitTheRow() throws {
+        view.pasteboard = NSPasteboard(name: .init("io.github.jkrenge.downlight.json-tests"))
+        // Narrow, so the margin is at its minimum.
+        view.frame.size.width = 400
+        view.display(JSONRenderer.render(nested))
+        view.show(try #require(view.jsonHit(at: at("\"tags\""))))
+        let (copy, path, fold) = (view.blockButton, view.pathButton, view.foldButton)
+        #expect([copy, path, fold].allSatisfy { !$0.isHidden && $0.frame.height == 18 && $0.frame.minY == copy.frame.minY })
+        #expect([copy, path, fold].map(\.toolTip) == ["Copy value", "Copy path", "Fold"])
+        #expect(path.frame.minX > copy.frame.maxX && path.frame.maxX <= view.textView.bounds.maxX)
+        path.performClick(nil)
+        #expect(view.pasteboard.string(forType: .string) == "users[0].tags")
+        copy.performClick(nil)
+        #expect(view.pasteboard.string(forType: .string) == "[\n  \"x\",\n  \"y\"\n]")
+
+        view.show(try #require(view.jsonHit(at: 0)))
+        #expect(path.isHidden && !copy.isHidden)  // the document itself has no path
+    }
+
     @Test func foldingRoundTripsAndKeepsPathsAndValues() {
         view.display(JSONRenderer.render(nested))
         view.toggleFold(at: at("\"tags\""))

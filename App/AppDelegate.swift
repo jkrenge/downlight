@@ -10,6 +10,8 @@ private let folderBookmarksKey = "FolderBookmarks"
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // Milliseconds. The buttons are icons that come and go with the pointer, so say what they do sooner than AppKit would.
+        UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 400])
         NSApp.mainMenu = makeMainMenu()
         restoreFolderAccess()
     }

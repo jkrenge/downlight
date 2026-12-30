@@ -126,9 +126,9 @@ struct ViewTests {
 
         view.blockButton.performClick(nil)
         #expect(pasteboard.string(forType: .string) == "Part")
-        view.sectionButton.performClick(nil)
+        view.copy(view.sectionButton, as: .plain)
         #expect(pasteboard.string(forType: .string) == "Part\n\nSome text\n\n• one\n• two\n\na\tb\n1\t2\n\nSub\n\nDeep")
-        view.copy(view.sectionButton, as: .markdown)
+        view.sectionButton.performClick(nil)
         #expect(pasteboard.string(forType: .string)
             == "## Part\n\nSome *text*\n\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n### Sub\n\nDeep")
         view.copy(view.sectionButton, as: .html)

@@ -8,12 +8,16 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
 
     private static let maxTextWidth: CGFloat = 820
     private static let buttonSize: CGFloat = 22
+    /// The height of one JSON line.
+    private static let jsonButtonSize: CGFloat = 18
 
     public let textView: NSTextView
     let blockButton = CopyButton()
     let tableButton = CopyButton()
     /// Beside a heading's own button: copies the heading and everything up to the next heading of its level or higher.
     let sectionButton = CopyButton()
+    /// Beside a JSON line's own button: copies the path of its value.
+    let pathButton = CopyButton()
     /// Left of a line that opens a JSON object or array: folds or unfolds it.
     let foldButton = CopyButton()
     var pasteboard = NSPasteboard.general
@@ -39,7 +43,7 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = false
         layoutManager.addTextContainer(container)
-        textView = NSTextView(frame: NSRect(origin: .zero, size: frame.size), textContainer: container)
+        textView = ButtonHostTextView(frame: NSRect(origin: .zero, size: frame.size), textContainer: container)
         super.init(frame: frame)
 
         textView.isEditable = false
@@ -68,6 +72,9 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
             button.action = #selector(copyBlock(_:))
             textView.addSubview(button)
         }
+        pathButton.target = self
+        pathButton.action = #selector(copyPath(_:))
+        textView.addSubview(pathButton)
         foldButton.target = self
         foldButton.action = #selector(toggleFold(_:))
         textView.addSubview(foldButton)
@@ -80,6 +87,10 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
         scrollView.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
             self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+        // A scroller that takes up space narrows the text after this view was laid out.
+        scrollView.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(updateTextWidth), name: NSView.frameDidChangeNotification, object: scrollView.contentView)
         // Owned by this view, not the text view, so NSTextView's own tracking-area upkeep can't drop it.
         // activeAlways: a Quick Look panel is usually not the key window.
         addTrackingArea(NSTrackingArea(
@@ -196,6 +207,7 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
         source = document.source
         isJSON = document.isJSON
         note = document.note
+        updateTextWidth()
         textView.textStorage?.setAttributedString(document.text)
         if let note { textView.textStorage?.append(note) }
         textView.setSelectedRange(NSRange(location: 0, length: 0))
@@ -211,10 +223,10 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
         refreshHover()
     }
 
-    private func updateTextWidth() {
+    @objc private func updateTextWidth() {
         let width = scrollView.contentSize.width
-        // 44pt minimum leaves room for a block's copy button in the right margin.
-        let inset = NSSize(width: max(44, ((width - Self.maxTextWidth) / 2).rounded()), height: 40)
+        // The minimum leaves room for a block's copy button in the right margin, or a JSON line's two.
+        let inset = NSSize(width: max(isJSON ? 56 : 44, ((width - Self.maxTextWidth) / 2).rounded()), height: 40)
         textView.textContainerInset = inset
         textView.textContainer?.size = NSSize(width: max(0, width - 2 * inset.width), height: .greatestFiniteMagnitude)
     }
@@ -293,14 +305,14 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
               NSMaxRange(block.range) <= storage.length, block.range.length > 0
         else { return .zero }
         let origin = textView.textContainerOrigin
-        if block.kind == .tableCell,
-           let cell = (storage.attribute(.paragraphStyle, at: block.range.location, effectiveRange: nil) as? NSParagraphStyle)?
+        if block.kind == .tableCell || block.kind == .codeBlock,
+           let box = (storage.attribute(.paragraphStyle, at: block.range.location, effectiveRange: nil) as? NSParagraphStyle)?
                .textBlocks.last {
-            // boundsRect is keyed by the cell's whole glyph range (with its newline), not the copyable text's.
-            let cellGlyphs = layoutManager.glyphRange(
-                forCharacterRange: storage.range(of: cell, at: block.range.location), actualCharacterRange: nil)
-            layoutManager.ensureLayout(forGlyphRange: cellGlyphs)
-            return layoutManager.boundsRect(for: cell, glyphRange: cellGlyphs).offsetBy(dx: origin.x, dy: origin.y)
+            // boundsRect is keyed by the box's whole glyph range (with its newline), not the copyable text's.
+            let boxGlyphs = layoutManager.glyphRange(
+                forCharacterRange: storage.range(of: box, at: block.range.location), actualCharacterRange: nil)
+            layoutManager.ensureLayout(forGlyphRange: boxGlyphs)
+            return layoutManager.boundsRect(for: box, glyphRange: boxGlyphs).offsetBy(dx: origin.x, dy: origin.y)
         }
         return columnRect(block.range)
     }
@@ -329,10 +341,12 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
     func show(_ hit: Hit) {
         let wasHidden = highlight.isHidden
         hovered = hit.block
-        let s = Self.buttonSize
+        let isJSONLine = hit.block.kind == .jsonValue
+        let s = isJSONLine ? Self.jsonButtonSize : Self.buttonSize
         // JSON lines have no gaps between them for the highlight to reach into.
-        let rect = frame(of: hit.block).insetBy(dx: 0, dy: hit.block.kind == .jsonValue ? 3 : 0)
+        let rect = frame(of: hit.block).insetBy(dx: 0, dy: isJSONLine ? 4 : 0)
         highlight.frame = rect
+        highlight.cornerRadius = hit.block.kind == .codeBlock ? 0 : 6  // a code block's own box is square
         blockButton.configure(hit.block)
         if let table = hit.table {
             let tableRect = frame(ofTable: table)
@@ -344,13 +358,18 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
             tableButton.configure(table)
             keepZone = rect.union(tableRect).union(tableButton.frame)
         } else {
-            blockButton.frame = NSRect(x: rect.maxX + 4, y: rect.minY, width: s, height: s)
+            blockButton.frame = NSRect(x: columnRect(hit.block.range).maxX + 4, y: rect.minY, width: s, height: s)
             keepZone = rect.union(blockButton.frame)
             if hit.block.kind == .heading {
                 // Below the heading's button: the margin is too narrow for two side by side.
                 sectionButton.frame = blockButton.frame.offsetBy(dx: 0, dy: s + 4)
-                sectionButton.configure(hit.block, label: "Copy section", symbol: "list.bullet.below.rectangle")
+                sectionButton.configure(hit.block, label: "Copy section as Markdown", symbol: "list.bullet.below.rectangle")
                 keepZone = keepZone.union(sectionButton.frame)
+            }
+            if isJSONLine {
+                pathButton.frame = blockButton.frame.offsetBy(dx: s + 4, dy: 0)
+                pathButton.configure(hit.block, label: "Copy path", symbol: "list.bullet.indent")
+                keepZone = keepZone.union(pathButton.frame)
             }
         }
         keepZone = keepZone.insetBy(dx: -6, dy: -6)
@@ -358,7 +377,10 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
         blockButton.isHidden = false
         tableButton.isHidden = hit.table == nil
         sectionButton.isHidden = hit.block.kind != .heading
-        let isFolded = hit.block.kind == .jsonValue ? isFolded(line: hit.block.range) : nil
+        // A line without indent is the document itself, which has no path.
+        pathButton.isHidden = !isJSONLine
+            || (textView.string as NSString).character(at: hit.block.range.location) != 0x20
+        let isFolded = isJSONLine ? isFolded(line: hit.block.range) : nil
         foldButton.isHidden = isFolded == nil
         if let isFolded {
             foldButton.frame = NSRect(x: rect.minX - s - 4, y: rect.minY, width: s, height: s)
@@ -367,7 +389,7 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
         }
 
         guard wasHidden, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let views: [NSView] = [highlight, blockButton, tableButton, sectionButton, foldButton]
+        let views: [NSView] = [highlight, blockButton, tableButton, sectionButton, pathButton, foldButton]
         views.forEach { $0.alphaValue = 0 }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.12
@@ -382,6 +404,7 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
         blockButton.isHidden = true
         tableButton.isHidden = true
         sectionButton.isHidden = true
+        pathButton.isHidden = true
         foldButton.isHidden = true
     }
 
@@ -400,7 +423,7 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
     private var jsonLength: Int { (textView.textStorage?.length ?? 0) - (note?.length ?? 0) }
 
     /// The line under `index` as a block, unless it only closes a bracket. Looks at that line alone, so hovering stays instant.
-    private func jsonHit(at index: Int) -> Hit? {
+    func jsonHit(at index: Int) -> Hit? {
         guard index < jsonLength, let text = textView.textStorage?.string as NSString? else { return nil }
         let line = text.paragraphRange(for: NSRange(location: index, length: 0))
         guard let first = (line.location..<NSMaxRange(line)).lazy.map(text.character(at:)).first(where: { $0 != 0x20 }),
@@ -517,6 +540,10 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
         return menu
     }
 
+    @objc private func copyPath(_ sender: CopyButton) {
+        if let block = sender.block, copy(jsonEntry(at: block.range.location)?.path) { sender.flashCopied() }
+    }
+
     @objc private func copyJSONValue(_ item: NSMenuItem) { copy(jsonValue(at: item.tag)) }
     @objc private func copyJSONPath(_ item: NSMenuItem) { copy(jsonEntry(at: item.tag)?.path) }
 
@@ -553,7 +580,7 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
         return menu
     }
 
-    @objc private func copyBlock(_ sender: CopyButton) { copy(sender, as: .plain) }
+    @objc private func copyBlock(_ sender: CopyButton) { copy(sender, as: sender === sectionButton ? .markdown : .plain) }
 
     @objc private func copyAs(_ item: NSMenuItem) {
         guard let format = CopyFormat(rawValue: item.tag) else { return }
