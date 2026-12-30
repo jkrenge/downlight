@@ -11,15 +11,16 @@ private let fonts = OSAllocatedUnfairLock<[Style: NSFont]>(uncheckedState: [:])
 public enum MarkdownRenderer {
     /// Thread-safe; call off the main thread. `baseURL` resolves relative links.
     public static func render(_ markdown: String, baseURL: URL? = nil) -> RenderedDocument {
-        render(markdown, baseURL: baseURL, pieceSize: 256 * 1024)
+        render(markdown, baseURL: baseURL, pieceSize: 128 * 1024)
     }
 
-    /// Parses about `pieceSize` bytes at a time, so the whole syntax tree never exists at once.
+    /// Parses about `pieceSize` bytes at a time, so the whole syntax tree never exists at once, and other threads
+    /// can render the pieces already parsed.
     /// A piece ends at a line end and its last top-level block may be cut off, so that block is dropped and
     /// the next piece starts on its first line. A top-level block starts with a fresh parser state;
     /// only link reference definitions carry across blocks, so a document that may have one is parsed whole.
     static func render(_ markdown: String, baseURL: URL?, pieceSize: Int) -> RenderedDocument {
-        var builder = RenderBuilder(baseURL: baseURL)
+        let joiner = Joiner()
         var markdown = markdown
         markdown.withUTF8 { u in
             let n = u.count
@@ -29,7 +30,6 @@ public enum MarkdownRenderer {
                 var end = mayHaveLinkDefinitions ? n : min(n, start + size)
                 end = u[end...].firstIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? n
                 let (document, lines) = parse(UnsafeBufferPointer(rebasing: u[start..<end]))
-                defer { cmark_node_free(document) }
                 let last = end < n ? cmark_node_last_child(document) : nil
                 // Walk back from the piece end to the first line of `last`, with line ends as cmark counts them:
                 // \n, \r\n and \r. Backwards, so only the dropped block is scanned.
@@ -41,6 +41,7 @@ public enum MarkdownRenderer {
                 // No progress (one block fills the piece), or a BOM that a fresh parser would skip: take more.
                 // Grow 8x, not 2x: every retry re-parses from `start`.
                 if next == start || u[next...].starts(with: [0xEF, 0xBB, 0xBF]) {
+                    cmark_node_free(document)
                     size *= 8
                     continue
                 }
@@ -48,20 +49,104 @@ public enum MarkdownRenderer {
                 // a node cmark-gfm inserts before it with no start line.
                 var stop = last
                 while let s = stop, let p = cmark_node_previous(s), cmark_node_get_start_line(p) == 0 { stop = p }
-                // Each top-level block is freed once rendered, so the whole tree and the whole output never coexist.
-                builder.lineBase = startLine
-                while let block = cmark_node_first_child(document), block != stop {
-                    builder.visit(block)
-                    cmark_node_free(block)
+                while let dropped = stop {
+                    stop = cmark_node_next(dropped)
+                    cmark_node_free(dropped)
                 }
+                // A document parsed whole still renders in pieces.
+                while cmark_node_first_child(document) != nil {
+                    let batch = cmark_node_new(CMARK_NODE_DOCUMENT)!
+                    for _ in 0..<2000 {
+                        guard let block = cmark_node_first_child(document) else { break }
+                        cmark_node_append_child(batch, block)  // moves it
+                    }
+                    joiner.add(
+                        Piece(batch, lineBase: startLine, baseURL: baseURL),
+                        isLast: next == n && cmark_node_first_child(document) == nil)
+                }
+                cmark_node_free(document)
                 startLine += Int(line) - 1
                 start = next
                 size = pieceSize
             }
         }
-        var document = builder.finish()
+        var document = joiner.finish()
         document.source = markdown
         return document
+    }
+
+    /// Some of the top-level blocks.
+    private final class Piece: @unchecked Sendable {
+        private let document: Node
+        private(set) var builder: RenderBuilder
+        /// Empty once `render` is done.
+        let rendering = DispatchGroup()
+
+        init(_ document: Node, lineBase: Int, baseURL: URL?) {
+            self.document = document
+            builder = RenderBuilder(baseURL: baseURL, lineBase: lineBase)
+        }
+
+        /// Each top-level block is freed once rendered, so a piece's whole tree and whole output never coexist.
+        func render() {
+            while let block = cmark_node_first_child(document) {
+                builder.visit(block)
+                cmark_node_free(block)
+            }
+            cmark_node_free(document)
+        }
+    }
+
+    /// Puts rendered pieces together, in order. All attributes are set on its one queue: AppKit looks each
+    /// dictionary up under one global lock, so more threads are slower.
+    private final class Joiner: @unchecked Sendable {
+        private let text = NSMutableAttributedString()
+        private var blocks: [BlockInfo] = []
+        private let queue = DispatchQueue(label: "MarkdownRenderer.join", qos: .userInitiated)
+        /// Parsing outruns the rest; this keeps it from holding the whole document's trees and runs at once.
+        private let slots = DispatchSemaphore(value: 4)
+
+        init() { text.beginEditing() }
+
+        func add(_ piece: Piece, isLast: Bool) {
+            slots.wait()
+            // The caller has nothing else to do after the last, often only, piece.
+            if isLast { piece.render() } else {
+                DispatchQueue.global(qos: .userInitiated).async(group: piece.rendering) { piece.render() }
+            }
+            queue.async { [self] in
+                piece.rendering.wait()
+                append(piece.builder)
+                slots.signal()
+            }
+        }
+
+        func finish() -> RenderedDocument {
+            queue.sync {
+                text.endEditing()
+                return RenderedDocument(text: text, blocks: blocks)
+            }
+        }
+
+        private func append(_ piece: RenderBuilder) {
+            let offset = text.length
+            text.mutableString.append(piece.text)
+            // CF call with prebuilt NSDictionaries: setAttributes(_:range:) re-bridges a Swift dictionary per run.
+            for (range, attributes) in piece.runs {
+                CFAttributedStringSetAttributes(
+                    text, CFRange(location: offset + range.location, length: range.length), attributes, true)
+            }
+            var table: BlockInfo?
+            for block in piece.blocks where offset > 0 {
+                block.range.location += offset
+                // A table's cells follow each other and share it.
+                if let parent = block.parent, parent !== table {
+                    parent.range.location += offset
+                    table = parent
+                }
+            }
+            blocks += piece.blocks
+        }
     }
 
     /// The document and the number of lines ended in `bytes`.
@@ -179,9 +264,9 @@ private struct PendingCell {
 
 private struct RenderBuilder {
     let baseURL: URL?
-    var lineBase = 0  // source line of the current piece's first line
+    let lineBase: Int  // source line of the current piece's first line
 
-    // Output: text is collected in one String and attributes are applied in one pass at the end.
+    // Output: text is collected in one String; `join` applies the attributes.
     var text = ""
     var length = 0  // UTF-16 length of `text`
     var runs: [(NSRange, NSDictionary)] = []
@@ -223,19 +308,9 @@ private struct RenderBuilder {
     /// Each level recurses through `visit`, and a few KB of `>` or `*` nest thousands deep: past this, `flatten`.
     static let maxDepth = 100
 
-    init(baseURL: URL?) {
+    init(baseURL: URL?, lineBase: Int) {
         self.baseURL = baseURL
-    }
-
-    func finish() -> RenderedDocument {
-        let out = NSMutableAttributedString(string: text)
-        out.beginEditing()
-        // CF call with prebuilt NSDictionaries: setAttributes(_:range:) re-bridges a Swift dictionary per run.
-        for (range, attributes) in runs {
-            CFAttributedStringSetAttributes(out, CFRange(location: range.location, length: range.length), attributes, true)
-        }
-        out.endEditing()
-        return RenderedDocument(text: out, blocks: blocks)
+        self.lineBase = lineBase
     }
 
     // MARK: Emitting

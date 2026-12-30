@@ -245,6 +245,9 @@ private func substring(_ s: NSAttributedString, _ range: NSRange) -> String {
             #expect(dump(MarkdownRenderer.render(doc, baseURL: nil, pieceSize: size)) == whole, "piece size \(size)")
         }
     }
+    // More blocks than one piece takes from a document that is parsed whole.
+    let long = String(repeating: sampleSection + "\n\n", count: 400)
+    #expect(dump(MarkdownRenderer.render(long + "[ref]: https://example.com\n")) == dump(MarkdownRenderer.render(long, baseURL: nil, pieceSize: .max)))
 }
 
 private let sampleSection = """

@@ -1,7 +1,7 @@
 import AppKit
 
 public enum BlockKind: Sendable {
-    case paragraph, heading, codeBlock, listItem, table, tableCell
+    case paragraph, heading, codeBlock, listItem, table, tableCell, jsonValue
 }
 
 /// One copyable block: an innermost block (paragraph, heading, code block, list-item text,
@@ -26,12 +26,27 @@ public final class BlockInfo: NSObject, @unchecked Sendable {
     }
 }
 
+/// AppKit's own copy of attributes that many runs share, which it need not hash again for each run.
+func uniqued(_ attributes: NSDictionary) -> NSDictionary {
+    // An NSAttributedString: one made by CFAttributedStringCreate keeps a dictionary of its own.
+    CFAttributedStringGetAttributes(NSAttributedString(string: " ", attributes: attributes as? [NSAttributedString.Key: Any]), 0, nil)
+}
+
+/// AppKit converts a Swift string, first to count its UTF-16 units and again to copy it, but not this one.
+func nativeString(_ utf8: [UInt8]) -> NSString {
+    NSString(bytes: utf8, length: utf8.count, encoding: String.Encoding.utf8.rawValue) ?? String(decoding: utf8, as: UTF8.self) as NSString
+}
+
 /// What the renderer produces. Blocks live beside the text, not in its attributes, so runs
 /// share attribute dictionaries across blocks.
 public struct RenderedDocument {
     public let text: NSAttributedString
     /// Innermost blocks in document order; ranges are disjoint. Tables are reached through their cells' `parent`.
     public let blocks: [BlockInfo]
-    /// The Markdown that was rendered.
+    /// The Markdown or JSON that was rendered.
     public internal(set) var source = ""
+    /// The text is formatted JSON: it has no `blocks`, its lines are found when asked for.
+    var isJSON = false
+    /// Shown after the text, but not part of it.
+    var note: NSAttributedString?
 }
