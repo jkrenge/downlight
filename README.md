@@ -47,8 +47,8 @@ brew uninstall --cask downlight
 
 Downlight is written in Swift with AppKit and TextKit, with no web view. Large files parse in pieces, so memory stays low, and Quick Look shows the first 1 MB of very large files.
 
-- A 1 MB file renders in 75 ms; a 10 MB file in 0.8 s, peaking at 363 MB.
-- A 10 MB JSON file is formatted in 0.26 s, or folded to its first level in 0.05 s.
+- A 1 MB file renders in 75 ms; a 10 MB file in 0.5 s, peaking at 375 MB.
+- A 10 MB JSON file is formatted in 0.17 s, or folded to its first level in 0.05 s.
 - Quick Look previews a 10 MB file in 0.1 s, using 49 MB.
 
 Measured on an Apple silicon Mac.

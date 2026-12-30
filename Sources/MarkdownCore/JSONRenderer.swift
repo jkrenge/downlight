@@ -4,8 +4,10 @@ import AppKit
 /// escapes stay as written, and cut-off or slightly broken JSON still shows: only whitespace outside strings changes.
 public enum JSONRenderer {
     private enum Kind: Int { case plain, key, string, fold }
-    /// `start` is in UTF-16 units; a run ends where the next one starts.
-    private typealias Run = (start: Int, kind: Kind, fold: JSONFold?)
+    /// Text that isn't plain, in UTF-16 units.
+    private struct Run { var start: Int, end: Int, kind: Kind }
+    /// `folds` has one for each fold run, in order: kept apart, so an array of runs holds no references to count.
+    private typealias Formatted = (text: NSString, runs: [Run], folds: [JSONFold])
 
     /// Kept for the life of the process, like the Markdown renderer's fonts. Never mutated.
     private nonisolated(unsafe) static let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
@@ -17,7 +19,7 @@ public enum JSONRenderer {
     public static func render(_ json: String, foldLevel: Int = .max) -> RenderedDocument {
         var json = json
         let formatted = json.withUTF8 { format($0, 0..<$0.count, depth: 0, foldLevel: foldLevel) }
-        var document = RenderedDocument(text: attributed(formatted ?? (json, [(0, .plain, nil)])), blocks: [], source: json)
+        var document = RenderedDocument(text: attributed(formatted ?? (json as NSString, [], [])), blocks: [], source: json)
         document.isJSON = formatted != nil
         return document
     }
@@ -28,11 +30,11 @@ public enum JSONRenderer {
         case .text(let text): return text
         case .source(let range):
             var source = source
-            return attributed(source.withUTF8 { format($0, range, depth: depth + 1, foldLevel: depth + 1) } ?? ("", []))
+            return attributed(source.withUTF8 { format($0, range, depth: depth + 1, foldLevel: depth + 1) } ?? ("", [], []))
         }
     }
 
-    static func placeholder(_ fold: JSONFold) -> NSAttributedString { attributed(("…", [(0, .fold, fold)])) }
+    static func placeholder(_ fold: JSONFold) -> NSAttributedString { attributed(("…", [Run(start: 0, end: 1, kind: .fold)], [fold])) }
 
     /// `text` as JSON source, with what its folds hide.
     static func expanded(_ text: NSAttributedString, source: String) -> String {
@@ -49,28 +51,27 @@ public enum JSONRenderer {
         return out
     }
 
-    private static func attributed(_ formatted: (String, [Run])) -> NSAttributedString {
-        let (text, runs) = formatted
+    private static func attributed(_ formatted: Formatted) -> NSAttributedString {
+        let (text, runs, folds) = formatted
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 2
-        // Read back from an attributed string: AppKit's own uniqued dictionaries, which it need not hash again for each run.
         let attributes = [NSColor.labelColor, .jsonKey, .jsonString, .secondaryLabelColor].map {
-            let sample = NSAttributedString(string: " ", attributes: [
-                .font: font, .foregroundColor: $0, .paragraphStyle: paragraph,
-            ])
-            return CFAttributedStringGetAttributes(sample, 0, nil) as NSDictionary
+            uniqued([NSAttributedString.Key.font: font, .foregroundColor: $0, .paragraphStyle: paragraph] as NSDictionary)
         }
-        let out = NSMutableAttributedString(string: text)
+        let out = NSMutableAttributedString(string: text as String)
         out.beginEditing()
-        for (i, run) in runs.enumerated() {
-            let end = i + 1 < runs.count ? runs[i + 1].start : out.length
+        // Everything is plain first, so only half as many runs are left to set.
+        CFAttributedStringSetAttributes(out, CFRange(location: 0, length: out.length), attributes[Kind.plain.rawValue], true)
+        var fold = 0
+        for run in runs {
             var attributes = attributes[run.kind.rawValue]
-            if let fold = run.fold {
+            if run.kind == .fold {
                 let d = attributes.mutableCopy() as! NSMutableDictionary
-                d[NSAttributedString.Key.jsonFold.rawValue as NSString] = fold
+                d[NSAttributedString.Key.jsonFold.rawValue as NSString] = folds[fold]
                 attributes = d
+                fold += 1
             }
-            CFAttributedStringSetAttributes(out, CFRange(location: run.start, length: end - run.start), attributes, true)
+            CFAttributedStringSetAttributes(out, CFRange(location: run.start, length: run.end - run.start), attributes, true)
         }
         out.endEditing()
         return out
@@ -79,12 +80,12 @@ public enum JSONRenderer {
     /// Formats `range` of `u`: a whole file at depth 0, else a container's contents with the line breaks inside its brackets.
     private static func format(
         _ u: UnsafeBufferPointer<UInt8>, _ range: Range<Int>, depth: Int, foldLevel: Int
-    ) -> (String, [Run])? {
+    ) -> Formatted? {
         let n = range.upperBound
         let isContents = depth > 0
         var out: [UInt8] = []
         out.reserveCapacity(foldLevel == .max ? range.count * 2 : 4096)
-        var runs: [Run] = [(0, .plain, nil)]
+        var runs: [Run] = [], folds: [JSONFold] = []
         var surplus = 0  // UTF-8 bytes minus UTF-16 units in `out`
         var depth = depth, foldLevel = foldLevel
         var afterValue = false  // the next value needs a line of its own: JSON Lines, or a missing comma
@@ -107,7 +108,7 @@ public enum JSONRenderer {
             case UInt8(ascii: "\""):
                 if afterValue { newline() }
                 let start = i
-                runs.append((out.count - surplus, .string, nil))
+                let runStart = out.count - surplus
                 i += 1
                 while i < n, u[i] != UInt8(ascii: "\"") {
                     if u[i] == UInt8(ascii: "\\"), i + 1 < n, u[i + 1] < 0x80 {
@@ -120,8 +121,8 @@ public enum JSONRenderer {
                 }
                 i = min(i + 1, n)  // unterminated: the preview's cut
                 out.append(contentsOf: u[start..<i])
-                lastString = runs.count - 1
-                runs.append((out.count - surplus, .plain, nil))
+                lastString = runs.count
+                runs.append(Run(start: runStart, end: out.count - surplus, kind: .string))
                 afterValue = true
             case UInt8(ascii: "{"), UInt8(ascii: "["):
                 if afterValue { newline() }
@@ -134,10 +135,10 @@ public enum JSONRenderer {
                     out.append(u[i])
                     i += 1
                 } else if depth >= foldLevel, let end = jsonClosingBracket(u, from: start) {
-                    runs.append((out.count - surplus, .fold, JSONFold(.source(start + 1..<end))))
+                    runs.append(Run(start: out.count - surplus, end: out.count - surplus + 1, kind: .fold))
+                    folds.append(JSONFold(.source(start + 1..<end)))
                     out.append(contentsOf: "…".utf8)
                     surplus += 2
-                    runs.append((out.count - surplus, .plain, nil))
                     out.append(u[end])
                     i = end + 1
                     afterValue = true
@@ -174,7 +175,7 @@ public enum JSONRenderer {
             }
         }
         if isContents { depth -= 1; newline() }
-        return (String(decoding: out, as: UTF8.self), runs)
+        return (nativeString(out), runs, folds)
     }
 
     /// Characters of numbers, true, false and null.

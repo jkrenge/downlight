@@ -123,34 +123,37 @@ public final class MarkdownView: NSView, NSTextViewDelegate, NSMenuItemValidatio
         }
     }
 
-    /// Renders `markdown` off the main thread, then displays it.
+    /// Renders `markdown`, then displays it.
     public func load(markdown: String, baseURL: URL?) {
+        load(size: markdown.utf8.count) { MarkdownRenderer.render(markdown, baseURL: baseURL) }
+    }
+
+    /// Formats `json`, then displays it.
+    public func load(json: String) {
+        load(size: json.utf8.count) { JSONRenderer.render(json) }
+    }
+
+    /// Up to this many bytes render in a few milliseconds, so a new window has its text in its first frame.
+    private static let maxImmediateSize = 32 * 1024
+
+    /// Larger documents render off the main thread, starting now rather than when the main thread is next free.
+    private func load(size: Int, _ render: @escaping @Sendable () -> RenderedDocument) {
+        guard size > Self.maxImmediateSize else { return display(render()) }
         loadTask?.cancel()
+        let rendering = Task.detached(priority: .userInitiated) { Rendered(document: render()) }
         loadTask = Task { [weak self] in
-            let document = await Self.render(markdown, baseURL: baseURL)
+            let document = await rendering.value.document
             guard !Task.isCancelled else { return }
             self?.apply(document)
         }
     }
 
-    /// Formats `json` off the main thread, then displays it.
-    public func load(json: String) {
-        loadTask?.cancel()
-        loadTask = Task { [weak self] in
-            let document = await Self.render(json: json, foldLevel: .max)
-            guard !Task.isCancelled else { return }
-            self?.apply(document)
-        }
-    }
+    /// Handed from the rendering thread to the main one, never shared.
+    private struct Rendered: @unchecked Sendable { let document: RenderedDocument }
 
     @concurrent
     private nonisolated static func render(json: String, foldLevel: Int) async -> sending RenderedDocument {
         JSONRenderer.render(json, foldLevel: foldLevel)
-    }
-
-    @concurrent
-    private nonisolated static func render(_ markdown: String, baseURL: URL?) async -> sending RenderedDocument {
-        MarkdownRenderer.render(markdown, baseURL: baseURL)
     }
 
     @concurrent

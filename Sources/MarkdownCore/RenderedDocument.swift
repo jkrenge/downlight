@@ -26,6 +26,17 @@ public final class BlockInfo: NSObject, @unchecked Sendable {
     }
 }
 
+/// AppKit's own copy of attributes that many runs share, which it need not hash again for each run.
+func uniqued(_ attributes: NSDictionary) -> NSDictionary {
+    // An NSAttributedString: one made by CFAttributedStringCreate keeps a dictionary of its own.
+    CFAttributedStringGetAttributes(NSAttributedString(string: " ", attributes: attributes as? [NSAttributedString.Key: Any]), 0, nil)
+}
+
+/// AppKit converts a Swift string, first to count its UTF-16 units and again to copy it, but not this one.
+func nativeString(_ utf8: [UInt8]) -> NSString {
+    NSString(bytes: utf8, length: utf8.count, encoding: String.Encoding.utf8.rawValue) ?? String(decoding: utf8, as: UTF8.self) as NSString
+}
+
 /// What the renderer produces. Blocks live beside the text, not in its attributes, so runs
 /// share attribute dictionaries across blocks.
 public struct RenderedDocument {
