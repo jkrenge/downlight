@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if !UserDefaults.standard.bool(forKey: offeredDefaultKey) {
             UserDefaults.standard.set(true, forKey: offeredDefaultKey)
-            if !isDefaultHandler { makeDefault(nil) }
+            if !isDefault(for: markdownType) { makeDefault(for: [markdownType]) }
         }
     }
 
@@ -126,16 +126,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Default handler
 
-    private var isDefaultHandler: Bool {
-        NSWorkspace.shared.urlForApplication(toOpen: markdownType)?.resolvingSymlinksInPath()
+    private func isDefault(for type: UTType) -> Bool {
+        NSWorkspace.shared.urlForApplication(toOpen: type)?.resolvingSymlinksInPath()
             == Bundle.main.bundleURL.resolvingSymlinksInPath()
     }
 
-    @objc func makeDefault(_ sender: Any?) {
-        // macOS shows its own consent prompt.
-        NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpen: markdownType) { error in
-            if let error { log.error("Setting default Markdown viewer failed: \(error.localizedDescription, privacy: .public)") }
+    private func makeDefault(for types: [UTType]) {
+        Task {
+            // One at a time: macOS may show its own consent prompt for each.
+            for type in types {
+                do {
+                    try await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpen: type)
+                } catch {
+                    log.error("Setting default viewer for \(type.identifier, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                }
+            }
         }
+    }
+
+    @objc func chooseDefaults(_ sender: Any?) {
+        let types: [(title: String, type: UTType)] = [
+            ("Markdown", markdownType), ("JSON", .json), ("Text (.txt), as Markdown", .plainText),
+        ]
+        let boxes = types.map { title, type in
+            let box = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+            // macOS can only hand a type to another app, not take it back, so one already set stays checked.
+            box.state = isDefault(for: type) ? .on : .off
+            box.isEnabled = box.state == .off
+            return box
+        }
+        let stack = NSStackView(views: boxes)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        // As wide as the alert's text; it would centre anything narrower.
+        stack.frame.size = NSSize(width: 228, height: stack.fittingSize.height)
+
+        let alert = NSAlert()
+        alert.messageText = "Open these files in Downlight by default?"
+        alert.informativeText = "To switch back later, select a file in Finder, choose File > Get Info and change “Open with”."
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "Set as Default")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        makeDefault(for: zip(boxes, types).filter { $0.0.isEnabled && $0.0.state == .on }.map(\.1.type))
     }
 
     // MARK: Menu
@@ -145,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let app = submenu(in: main, "Downlight")
         app.addItem(withTitle: "About Downlight", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
-        app.addItem(withTitle: "Set as Default Markdown Viewer", action: #selector(makeDefault(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "Set as Default Viewer…", action: #selector(chooseDefaults(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Downlight", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")

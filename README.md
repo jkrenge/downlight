@@ -23,7 +23,7 @@ brew install --cask jkrenge/tap/downlight
 
 Or download the zip from the [latest release](https://github.com/jkrenge/downlight/releases/latest) and move Downlight to your Applications folder. It needs macOS 14 or later and runs on Apple silicon and Intel.
 
-On first launch Downlight offers once to become the default viewer for Markdown files. You can change this later from the app menu.
+On first launch Downlight offers once to become the default viewer for Markdown files. To add JSON and `.txt` files, choose Downlight › Set as Default Viewer….
 
 To update or remove it:
 
@@ -35,7 +35,7 @@ brew uninstall --cask downlight
 ## Features
 
 - **Opens `.md`, `.txt` and `.json` files in their own window.** Text files are read as Markdown. Double-click a file, drag it onto the Dock icon, or use File › Open (⌘O).
-- **Previews in Finder.** Select a Markdown, text or JSON file and press Space to see it typeset with Quick Look.
+- **Previews in Finder.** Select a Markdown or JSON file and press Space to see it typeset with Quick Look. macOS previews `.txt` files itself.
 - **Hover to copy.** Every paragraph, heading, list item and code block shows a copy button when you point at it. In tables you can copy a single cell or the whole table, as tab-separated text that pastes cleanly into a spreadsheet. A heading's second button copies its whole section as Markdown. Right-click a table's or section's button to copy it as plain text, Markdown, HTML or formatted text.
 - **JSON, indented and coloured.** Values stay exactly as written, and JSON Lines in a `.json` file work too. Fold an object or array with the arrow beside it, or everything to a level with View › Fold JSON (⌥⌘1–5, ⌥⌘0 to unfold). Point at a line to copy its value or its path, such as `items[0].name`, or right-click it.
 - **Simple editing.** Click the pencil (or ⇧⌘E) to edit a file's source, and ⌘S to save. File > New starts a blank page. Source code opens ready to edit.
