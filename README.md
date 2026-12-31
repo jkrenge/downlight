@@ -23,7 +23,7 @@ brew install --cask jkrenge/tap/downlight
 
 Or download the zip from the [latest release](https://github.com/jkrenge/downlight/releases/latest) and move Downlight to your Applications folder. It needs macOS 14 or later and runs on Apple silicon and Intel.
 
-On first launch Downlight offers once to become the default viewer for Markdown files. To add JSON and `.txt` files, choose Downlight › Set as Default Viewer….
+Open Downlight once after installing: macOS turns on its Quick Look previews only then. That first time it also asks which files it should open by default: Markdown, JSON or `.txt`. To change this later, choose Downlight › Set as Default Viewer….
 
 To update or remove it:
 

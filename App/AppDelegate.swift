@@ -18,8 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if !UserDefaults.standard.bool(forKey: offeredDefaultKey) {
+            chooseDefaults(nil)
             UserDefaults.standard.set(true, forKey: offeredDefaultKey)
-            if !isDefault(for: markdownType) { makeDefault(for: [markdownType]) }
         }
     }
 
@@ -151,8 +151,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let boxes = types.map { title, type in
             let box = NSButton(checkboxWithTitle: title, target: nil, action: nil)
             // macOS can only hand a type to another app, not take it back, so one already set stays checked.
-            box.state = isDefault(for: type) ? .on : .off
-            box.isEnabled = box.state == .off
+            box.isEnabled = !isDefault(for: type)
+            box.state = !box.isEnabled || type == markdownType ? .on : .off
             return box
         }
         let stack = NSStackView(views: boxes)
